@@ -6,7 +6,7 @@ import (
 	"log"
 
 	_ "github.com/go-sql-driver/mysql"
-	"iptv-backend/config"
+	"go_backend/config"
 )
 
 var DB *sql.DB

@@ -1,13 +1,13 @@
 package services
 
 import (
-	"log"
+
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 
-	"iptv-backend/config"
+	"go_backend/config"
 )
 
 type FFmpegManager struct {

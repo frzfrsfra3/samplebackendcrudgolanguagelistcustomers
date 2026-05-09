@@ -2,10 +2,10 @@ package services
 
 import (
 	"database/sql"
-	"fmt"
+
 	"time"
 
-	"iptv-backend/database"
+	"go_backend/database"
 )
 
 type Profile struct {

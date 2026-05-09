@@ -10,11 +10,8 @@ import (
 var Server *socketio.Server
 
 func Init() {
-	var err error
-	Server, err = socketio.NewServer(nil)
-	if err != nil {
-		log.Fatal("Socket.IO init failed:", err)
-	}
+	Server = socketio.NewServer(nil)
+
 	Server.OnConnect("/", func(s socketio.Conn) error {
 		log.Println("Socket.IO client connected:", s.ID())
 		return nil
@@ -27,14 +24,12 @@ func Init() {
 	})
 }
 
-// BroadcastStreamStatus sends a 'stream.status.changed' event to all connected clients.
 func BroadcastStreamStatus(data interface{}) {
 	if Server != nil {
 		Server.BroadcastToNamespace("/", "stream.status.changed", data)
 	}
 }
 
-// Handler returns an HTTP handler for the Socket.IO server.
 func Handler() http.Handler {
 	return Server
 }

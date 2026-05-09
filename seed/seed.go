@@ -1,29 +1,23 @@
 package seed
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 	"math/rand"
 	"time"
-
 	"github.com/bxcodec/faker/v3"
 	"golang.org/x/crypto/bcrypt"
-
-	"iptv-backend/config"
-	"iptv-backend/database"
+	"go_backend/database"
 )
 
 func Run() {
-	cfg := config.AppConfig
 	db := database.DB
 
-	// Clear data in correct order
 	db.Exec("SET FOREIGN_KEY_CHECKS=0")
-	db.Exec("TRUNCATE streams")
-	db.Exec("TRUNCATE tv")
-	db.Exec("TRUNCATE tv_profiles")
-	db.Exec("TRUNCATE users")
+	db.Exec("TRUNCATE TABLE streams")
+	db.Exec("TRUNCATE TABLE tv")
+	db.Exec("TRUNCATE TABLE tv_profiles")
+	db.Exec("TRUNCATE TABLE users")
 	db.Exec("SET FOREIGN_KEY_CHECKS=1")
 
 	// Admin user
@@ -70,8 +64,8 @@ func Run() {
 		profileID := profileIDs[rand.Intn(len(profileIDs))]
 		expired := time.Now().AddDate(0, 0, 30) // all 30 days for simplicity
 
-		_, err := db.Exec(`INSERT INTO tv 
-			(first_name, last_name, username, password, phone_number, profile_id, expired_date, 
+		_, err := db.Exec(`INSERT INTO tv
+			(first_name, last_name, username, password, phone_number, profile_id, expired_date,
 			 mac_address, device_number, status, activate_status, activated_date, activated_by_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, 'active', ?, ?)`,
 			first, last, username, string(hashedPass), phone, profileID,

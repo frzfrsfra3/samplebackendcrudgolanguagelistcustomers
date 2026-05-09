@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"iptv-backend/services"
+	"go_backend/services"
 )
 
 func Login(c *gin.Context) {

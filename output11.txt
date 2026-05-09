@@ -1,0 +1,2009 @@
+﻿
+=== FILTERED TREE ===
+
+[DIR] E:\go_backend
+  |-- .env
+  |-- go.mod
+  |-- main.go
+  |-- setup.go
+
+[DIR] E:\go_backend\config
+  |-- config.go
+
+[DIR] E:\go_backend\database
+  |-- database.go
+
+[DIR] E:\go_backend\database\migrations
+  |-- 001_create_users_table.sql
+  |-- 002_create_tv_profiles_table.sql
+  |-- 003_create_tv_table.sql
+  |-- 004_create_streams_table.sql
+  |-- 005_add_last_name_to_users_table.sql
+
+[DIR] E:\go_backend\handlers
+  |-- auth_handler.go
+  |-- hls_proxy_handler.go
+  |-- profile_handler.go
+  |-- stream_handler.go
+  |-- tv_handler.go
+
+[DIR] E:\go_backend\middleware
+  |-- auth.go
+
+[DIR] E:\go_backend\routes
+  |-- routes.go
+
+[DIR] E:\go_backend\seed
+  |-- seed.go
+
+[DIR] E:\go_backend\services
+  |-- auth_service.go
+  |-- ffmpeg_manager.go
+  |-- profile_service.go
+  |-- stream_service.go
+  |-- tv_service.go
+
+[DIR] E:\go_backend\socket
+  |-- socket.go
+
+[DIR] E:\go_backend\utils
+  |-- pagination.go
+
+=== FILE CONTENT ===
+
+===== E:\go_backend\.env =====
+PORT=3000
+JWT_SECRET=your-secret-key
+DB_HOST=localhost
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=goiptv
+HLS_BASE_PATH=/var/www/stream/channels
+FFMPEG_BINARY=/usr/bin/ffmpeg
+
+===== E:\go_backend\go.mod =====
+module go_backend
+go 1.26.2
+require (
+	github.com/bxcodec/faker/v3 v3.8.1
+	github.com/gin-contrib/cors v1.7.7
+	github.com/gin-gonic/gin v1.12.0
+	github.com/go-sql-driver/mysql v1.10.0
+	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/googollee/go-socket.io v1.7.0
+	github.com/joho/godotenv v1.5.1
+	golang.org/x/crypto v0.51.0
+)
+require (
+	filippo.io/edwards25519 v1.2.0 
+	github.com/bytedance/gopkg v0.1.3 
+	github.com/bytedance/sonic v1.15.0 
+	github.com/bytedance/sonic/loader v0.5.0 
+	github.com/cloudwego/base64x v0.1.6 
+	github.com/gabriel-vasile/mimetype v1.4.12 
+	github.com/gin-contrib/sse v1.1.0 
+	github.com/go-playground/locales v0.14.1 
+	github.com/go-playground/universal-translator v0.18.1 
+	github.com/go-playground/validator/v10 v10.30.1 
+	github.com/goccy/go-json v0.10.5 
+	github.com/goccy/go-yaml v1.19.2 
+	github.com/gofrs/uuid v4.0.0+incompatible 
+	github.com/gomodule/redigo v1.8.4 
+	github.com/gorilla/websocket v1.4.2 
+	github.com/json-iterator/go v1.1.12 
+	github.com/klauspost/cpuid/v2 v2.3.0 
+	github.com/leodido/go-urn v1.4.0 
+	github.com/mattn/go-isatty v0.0.20 
+	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd 
+	github.com/modern-go/reflect2 v1.0.2 
+	github.com/pelletier/go-toml/v2 v2.2.4 
+	github.com/quic-go/qpack v0.6.0 
+	github.com/quic-go/quic-go v0.59.0 
+	github.com/twitchyliquid64/golang-asm v0.15.1 
+	github.com/ugorji/go/codec v1.3.1 
+	go.mongodb.org/mongo-driver/v2 v2.5.0 
+	golang.org/x/arch v0.23.0 
+	golang.org/x/net v0.53.0 
+	golang.org/x/sys v0.44.0 
+	golang.org/x/text v0.37.0 
+	google.golang.org/protobuf v1.36.10 
+)
+
+===== E:\go_backend\main.go =====
+package main
+import (
+	"log"
+	"net/http"
+	"github.com/gin-gonic/gin"
+	"github.com/gin-contrib/cors"
+	"go_backend/config"
+	"go_backend/database"
+	"go_backend/middleware"
+	"go_backend/handlers"
+	"go_backend/socket"
+)
+func main() {
+	config.Load()
+	database.Connect()
+	socket.Init()
+	r := gin.Default()
+	r.Use(cors.Default())
+	api := r.Group("/api")
+	{
+		api.POST("/auth/login", handlers.Login)
+		p := api.Group("/tv_profiles")
+		p.Use(middleware.AuthRequired())
+		{
+			p.POST("/index", handlers.ProfileIndex)
+			p.POST("/create", handlers.ProfileCreate)
+			p.GET("/get/:id", handlers.ProfileGetByID)
+			p.POST("/update", handlers.ProfileUpdate)
+			p.POST("/delete", handlers.ProfileDelete)
+		}
+		tv := api.Group("/tvs")
+		tv.Use(middleware.AuthRequired())
+		{
+			tv.POST("/index", handlers.TVIndex)
+			tv.POST("/pending", handlers.TVPending)
+			tv.GET("/get_profiles", handlers.TVGetProfiles)
+			tv.POST("/create", handlers.TVCreate)
+			tv.GET("/get/:id", handlers.TVGetByID)
+			tv.POST("/update", handlers.TVUpdate)
+			tv.POST("/activate", handlers.TVActivate)
+			tv.POST("/delete", handlers.TVDelete)
+			tv.POST("/activate_or_cancel", handlers.TVActivateOrCancel)
+		}
+		stream := api.Group("/streams")
+		stream.Use(middleware.AuthRequired())
+		{
+			stream.GET("", handlers.StreamIndex)
+			stream.POST("", handlers.StreamCreate)
+			stream.GET("/:id", handlers.StreamShow)
+			stream.PUT("/:id", handlers.StreamUpdate)
+			stream.DELETE("/:id", handlers.StreamDelete)
+			stream.POST("/:id/start", handlers.StreamStart)
+			stream.POST("/:id/stop", handlers.StreamStop)
+		}
+		api.GET("/stream/auth", handlers.HLSAuth)
+		api.GET("/stream-auth-check", handlers.HLSCheck)
+		api.GET("/stream-auth-check/:slug", handlers.HLSCheck)
+		api.GET("/hls-proxy/:slug/:file", handlers.HLSProxy)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/", r)
+	mux.Handle("/socket.io/", socket.Handler())
+	addr := ":" + config.AppConfig.Port
+	server := &http.Server{
+		Addr:    addr,
+		Handler: mux,
+	}
+	log.Printf("Server listening on %s", addr)
+	if err := server.ListenAndServe(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+===== E:\go_backend\setup.go =====
+package main
+import (
+	"database/sql"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	_ "github.com/go-sql-driver/mysql"
+	"go_backend/config"
+	"go_backend/database"
+	"go_backend/seed"
+)
+func main() {
+	config.Load()
+	dsnNoDB := config.AppConfig.DBUser + ":" + config.AppConfig.DBPassword +
+		"@tcp(" + config.AppConfig.DBHost + ")/"
+	dbInit, err := sql.Open("mysql", dsnNoDB)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = dbInit.Exec("CREATE DATABASE IF NOT EXISTS `" + config.AppConfig.DBName + "`")
+	if err != nil {
+		log.Fatal(err)
+	}
+	dbInit.Close()
+	database.Connect()
+	migrateDir := "database/migrations"
+	files, err := os.ReadDir(migrateDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var sqlFiles []string
+	for _, f := range files {
+		if strings.HasSuffix(f.Name(), ".sql") {
+			sqlFiles = append(sqlFiles, f.Name())
+		}
+	}
+	sort.Strings(sqlFiles)
+	for _, f := range sqlFiles {
+		content, err := os.ReadFile(filepath.Join(migrateDir, f))
+		if err != nil {
+			log.Fatal(err)
+		}
+		_, err = database.DB.Exec(string(content))
+		if err != nil {
+			log.Fatal("Migration failed", f, err)
+		}
+		log.Println("Applied migration:", f)
+	}
+	seed.Run()
+	log.Println("Setup completed!")
+}
+
+===== E:\go_backend\config\config.go =====
+package config
+import (
+	"os"
+	"log"
+	"github.com/joho/godotenv"
+)
+type Config struct {
+	Port        string
+	JWTSecret   string
+	DBHost      string
+	DBUser      string
+	DBPassword  string
+	DBName      string
+	HLSBasePath string
+	FFmpegBinary string
+}
+var AppConfig *Config
+func Load() {
+	_ = godotenv.Load()
+	AppConfig = &Config{
+		Port:         getEnv("PORT", "3000"),
+		JWTSecret:    getEnv("JWT_SECRET", "your-secret-key"),
+		DBHost:       getEnv("DB_HOST", "localhost"),
+		DBUser:       getEnv("DB_USER", "root"),
+		DBPassword:   getEnv("DB_PASSWORD", ""),
+		DBName:       getEnv("DB_NAME", "iptv"),
+		HLSBasePath:  getEnv("HLS_BASE_PATH", "/var/www/stream/channels"),
+		FFmpegBinary: getEnv("FFMPEG_BINARY", "/usr/bin/ffmpeg"),
+	}
+	log.Println("Configuration loaded")
+}
+func getEnv(key, fallback string) string {
+	if val, ok := os.LookupEnv(key); ok {
+		return val
+	}
+	return fallback
+}
+
+===== E:\go_backend\database\database.go =====
+package database
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	_ "github.com/go-sql-driver/mysql"
+	"go_backend/config"
+)
+var DB *sql.DB
+func Connect() {
+	cfg := config.AppConfig
+	dsn := fmt.Sprintf("%s:%s@tcp(%s)/%s?parseTime=true&charset=utf8mb4",
+		cfg.DBUser, cfg.DBPassword, cfg.DBHost, cfg.DBName)
+	var err error
+	DB, err = sql.Open("mysql", dsn)
+	if err != nil {
+		log.Fatal("Failed to open database:", err)
+	}
+	if err = DB.Ping(); err != nil {
+		log.Fatal("Failed to ping database:", err)
+	}
+	DB.SetMaxIdleConns(10)
+	DB.SetMaxOpenConns(100)
+	log.Println("Database connected")
+}
+
+===== E:\go_backend\database\migrations\001_create_users_table.sql =====
+CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+===== E:\go_backend\database\migrations\002_create_tv_profiles_table.sql =====
+CREATE TABLE IF NOT EXISTS tv_profiles (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255),
+    profile_type VARCHAR(50),
+    days INT UNSIGNED DEFAULT 1,
+    price_usd DECIMAL(10,2) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+===== E:\go_backend\database\migrations\003_create_tv_table.sql =====
+CREATE TABLE IF NOT EXISTS tv (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    first_name VARCHAR(255),
+    last_name VARCHAR(255),
+    username VARCHAR(255) UNIQUE,
+    password VARCHAR(255),
+    phone_number VARCHAR(50),
+    profile_id INT,                                   -- changed from INT UNSIGNED
+    expired_date DATE,
+    mac_address VARCHAR(50) NULL,
+    device_number VARCHAR(50) NULL,
+    status TINYINT DEFAULT 1,
+    activate_status VARCHAR(20) DEFAULT 'pending',
+    activated_date DATE NULL,
+    last_activation_data TEXT NULL,
+    stream_token VARCHAR(64) UNIQUE NULL,
+    activated_by_id INT NULL,                        -- changed from INT UNSIGNED
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (profile_id) REFERENCES tv_profiles(id),
+    FOREIGN KEY (activated_by_id) REFERENCES users(id)
+);
+
+===== E:\go_backend\database\migrations\004_create_streams_table.sql =====
+CREATE TABLE IF NOT EXISTS streams (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255),
+    slug VARCHAR(255) UNIQUE,
+    profile_id INT NULL,                              -- changed from INT UNSIGNED
+    source_url TEXT NULL,
+    source_type VARCHAR(20) DEFAULT 'hls',
+    status VARCHAR(20) DEFAULT 'inactive',
+    created_by INT NULL,                              -- changed from INT UNSIGNED
+    pid INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (profile_id) REFERENCES tv_profiles(id),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+);
+
+===== E:\go_backend\database\migrations\005_add_last_name_to_users_table.sql =====
+ALTER TABLE users ADD COLUMN last_name VARCHAR(255) NULL;
+
+===== E:\go_backend\handlers\auth_handler.go =====
+package handlers
+import (
+	"net/http"
+	"github.com/gin-gonic/gin"
+	"go_backend/services"
+)
+func Login(c *gin.Context) {
+	var req struct {
+		Email    string `json:"email" binding:"required"`
+		Password string `json:"password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	token, user, err := services.Authenticate(req.Email, req.Password)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"token": token, "user": user})
+}
+
+===== E:\go_backend\handlers\hls_proxy_handler.go =====
+package handlers
+import (
+	"encoding/base64"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
+	"go_backend/config"
+	"go_backend/database"
+)
+func HLSAuth(c *gin.Context) {
+	token := c.GetHeader("x-token")
+	if token == "" {
+		token = c.Query("token")
+	}
+	if token == "" {
+		c.String(http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	db := database.DB
+	var tvID int
+	err := db.QueryRow("SELECT id FROM tv WHERE stream_token = ? AND status = 1 AND expired_date > NOW()", token).Scan(&tvID)
+	if err != nil {
+		c.String(http.StatusForbidden, "Forbidden")
+		return
+	}
+	c.String(http.StatusOK, "OK")
+}
+func HLSCheck(c *gin.Context) {
+	authHeader := c.GetHeader("Authorization")
+	if !strings.HasPrefix(authHeader, "Basic ") {
+		c.String(http.StatusUnauthorized, "Authorization Required")
+		return
+	}
+	base64Credentials := strings.TrimPrefix(authHeader, "Basic ")
+	decoded, err := base64.StdEncoding.DecodeString(base64Credentials)
+	if err != nil {
+		c.String(http.StatusUnauthorized, "Invalid Authorization Header")
+		return
+	}
+	parts := strings.SplitN(string(decoded), ":", 2)
+	if len(parts) != 2 {
+		c.String(http.StatusUnauthorized, "Invalid Basic Auth Format")
+		return
+	}
+	username, password := parts[0], parts[1]
+	db := database.DB
+	var tv struct {
+		ID             int
+		Password       string
+		Status         bool
+		ExpiredDate    string
+		ActivateStatus string
+		ProfileID      int
+	}
+	err = db.QueryRow("SELECT id, password, status, expired_date, activate_status, profile_id FROM tv WHERE username = ?", username).
+		Scan(&tv.ID, &tv.Password, &tv.Status, &tv.ExpiredDate, &tv.ActivateStatus, &tv.ProfileID)
+	if err != nil {
+		c.String(http.StatusUnauthorized, "Invalid credentials")
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(tv.Password), []byte(password)); err != nil {
+		c.String(http.StatusUnauthorized, "Invalid credentials")
+		return
+	}
+	if !tv.Status || tv.ActivateStatus != "active" {
+		c.String(http.StatusForbidden, "Subscription expired / inactive")
+		return
+	}
+	slug := c.Param("slug")
+	if slug == "" {
+		slug = c.GetHeader("x-stream-slug")
+	}
+	if slug != "" {
+		var streamProfileID *int
+		err := db.QueryRow("SELECT profile_id FROM streams WHERE slug = ?", slug).Scan(&streamProfileID)
+		if err == nil && streamProfileID != nil && *streamProfileID != tv.ProfileID {
+			c.String(http.StatusForbidden, "Stream not allowed")
+			return
+		}
+	}
+	c.String(http.StatusOK, "OK")
+}
+func HLSProxy(c *gin.Context) {
+	username := c.Query("username")
+	password := c.Query("password")
+	if username == "" || password == "" {
+		c.String(http.StatusBadRequest, "Missing credentials")
+		return
+	}
+	db := database.DB
+	var tvPassword string
+	var tvStatus bool
+	var tvActivateStatus string
+	err := db.QueryRow("SELECT password, status, activate_status FROM tv WHERE username = ?", username).
+		Scan(&tvPassword, &tvStatus, &tvActivateStatus)
+	if err != nil {
+		c.String(http.StatusUnauthorized, "Invalid credentials")
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(tvPassword), []byte(password)); err != nil {
+		c.String(http.StatusUnauthorized, "Invalid credentials")
+		return
+	}
+	if !tvStatus || tvActivateStatus != "active" {
+		c.String(http.StatusForbidden, "Subscription inactive/expired")
+		return
+	}
+	slug := c.Param("slug")
+	file := c.Param("file")
+	filePath := filepath.Join(config.AppConfig.HLSBasePath, slug, file)
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		c.String(http.StatusNotFound, "File not found")
+		return
+	}
+	c.Header("Access-Control-Allow-Origin", "*")
+	if strings.HasSuffix(file, ".m3u8") {
+		c.Header("Content-Type", "application/vnd.apple.mpegurl")
+	} else {
+		c.Header("Content-Type", "video/MP2T")
+	}
+	c.File(filePath)
+}
+
+===== E:\go_backend\handlers\profile_handler.go =====
+package handlers
+import (
+	"net/http"
+	"strconv"
+	"github.com/gin-gonic/gin"
+	"go_backend/services"
+)
+func ProfileIndex(c *gin.Context) {
+	var req struct {
+		Page    int    `json:"page"`
+		PerPage int    `json:"per_page"`
+		Q       string `json:"q"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		req.Page = 1
+		req.PerPage = 10
+	}
+	if req.Page == 0 {
+		req.Page = 1
+	}
+	if req.PerPage == 0 {
+		req.PerPage = 10
+	}
+	result, err := services.GetAllProfiles(req.Page, req.PerPage, req.Q)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+func ProfileCreate(c *gin.Context) {
+	var req struct {
+		Title       string  `json:"title" binding:"required"`
+		ProfileType string  `json:"profile_type"`
+		Days        int     `json:"days"`
+		PriceUSD    float64 `json:"price_usd"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	profile, err := services.CreateProfile(req.Title, req.ProfileType, req.Days, req.PriceUSD)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "Created", "data": profile})
+}
+func ProfileGetByID(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	profile, err := services.GetProfileByID(id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	if profile == nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": "Not found"})
+		return
+	}
+	c.JSON(http.StatusOK, profile)
+}
+func ProfileUpdate(c *gin.Context) {
+	var req struct {
+		ID          int     `json:"id" binding:"required"`
+		Title       string  `json:"title"`
+		ProfileType string  `json:"profile_type"`
+		Days        int     `json:"days"`
+		PriceUSD    float64 `json:"price_usd"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	profile, err := services.UpdateProfile(req.ID, req.Title, req.ProfileType, req.Days, req.PriceUSD)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Updated", "data": profile})
+}
+func ProfileDelete(c *gin.Context) {
+	var req struct {
+		ID int `json:"id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	if err := services.DeleteProfile(req.ID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted"})
+}
+
+===== E:\go_backend\handlers\stream_handler.go =====
+package handlers
+import (
+	"net/http"
+	"strconv"
+	"github.com/gin-gonic/gin"
+	"go_backend/services"
+)
+func StreamIndex(c *gin.Context) {
+	pageStr := c.DefaultQuery("page", "1")
+	perPageStr := c.DefaultQuery("per_page", "10")
+	page, _ := strconv.Atoi(pageStr)
+	perPage, _ := strconv.Atoi(perPageStr)
+	if page == 0 {
+		page = 1
+	}
+	if perPage == 0 {
+		perPage = 10
+	}
+	result, err := services.GetAllStreams(page, perPage)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+func StreamCreate(c *gin.Context) {
+	var req services.CreateStreamInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	userID, _ := c.Get("userID")
+	stream, err := services.CreateStream(req, userID.(int))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "Stream created", "data": stream})
+}
+func StreamShow(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	stream, err := services.GetStreamByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, stream)
+}
+func StreamUpdate(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	var req services.UpdateStreamInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	stream, err := services.UpdateStream(id, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Updated", "data": stream})
+}
+func StreamDelete(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	if err := services.DeleteStream(id); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted"})
+}
+func StreamStart(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	result, err := services.StartStream(id)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Stream will start", "stream_id": id, "status": result.Status})
+}
+func StreamStop(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	if err := services.StopStream(id); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Stream stopped"})
+}
+
+===== E:\go_backend\handlers\tv_handler.go =====
+package handlers
+import (
+	"net/http"
+	"strconv"
+	"github.com/gin-gonic/gin"
+	"go_backend/services"
+)
+func TVIndex(c *gin.Context) {
+	var req struct {
+		Page    int    `json:"page"`
+		PerPage int    `json:"per_page"`
+		Q       string `json:"q"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		req.Page = 1
+		req.PerPage = 10
+	}
+	if req.Page == 0 {
+		req.Page = 1
+	}
+	if req.PerPage == 0 {
+		req.PerPage = 10
+	}
+	result, err := services.GetCustomers(req.Page, req.PerPage, req.Q)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+func TVPending(c *gin.Context) {
+	var req struct {
+		Page    int    `json:"page"`
+		PerPage int    `json:"per_page"`
+		Q       string `json:"q"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		req.Page = 1
+		req.PerPage = 10
+	}
+	if req.Page == 0 {
+		req.Page = 1
+	}
+	if req.PerPage == 0 {
+		req.PerPage = 10
+	}
+	result, err := services.GetPendingCustomers(req.Page, req.PerPage, req.Q)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+func TVGetProfiles(c *gin.Context) {
+	userID, _ := c.Get("userID")
+	profiles, err := services.GetProfilesForActivation(userID.(int))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, profiles)
+}
+func TVCreate(c *gin.Context) {
+	var input services.CreateCustomerInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	userID, _ := c.Get("userID")
+	customer, err := services.CreateCustomer(input, userID.(int))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "Customer created", "data": customer})
+}
+func TVGetByID(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid id"})
+		return
+	}
+	data, err := services.GetCustomerByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, data)
+}
+func TVUpdate(c *gin.Context) {
+	var input services.UpdateCustomerInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	result, err := services.UpdateCustomer(input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Updated", "data": result})
+}
+func TVActivate(c *gin.Context) {
+	var input services.ActivateCustomerInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	result, err := services.ActivateCustomer(input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Activated", "data": result})
+}
+func TVDelete(c *gin.Context) {
+	var req struct {
+		ID int `json:"id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	if err := services.DeleteCustomer(req.ID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted"})
+}
+func TVActivateOrCancel(c *gin.Context) {
+	var input services.ActivateOrCancelInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	result, err := services.ActivateOrCancel(input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Status updated", "data": result})
+}
+
+===== E:\go_backend\middleware\auth.go =====
+package middleware
+import (
+	"net/http"
+	"strings"
+	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
+	"go_backend/config"
+)
+func AuthRequired() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		auth := c.GetHeader("Authorization")
+		if auth == "" || !strings.HasPrefix(auth, "Bearer ") {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "No token"})
+			return
+		}
+		tokenStr := strings.TrimPrefix(auth, "Bearer ")
+		token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
+			return []byte(config.AppConfig.JWTSecret), nil
+		})
+		if err != nil || !token.Valid {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "Invalid token"})
+			return
+		}
+		claims, ok := token.Claims.(jwt.MapClaims)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "Invalid token claims"})
+			return
+		}
+		userID, _ := claims["id"].(float64)
+		userEmail, _ := claims["email"].(string)
+		c.Set("userID", int(userID))
+		c.Set("userEmail", userEmail)
+		c.Next()
+	}
+}
+
+===== E:\go_backend\routes\routes.go =====
+
+===== E:\go_backend\seed\seed.go =====
+package seed
+import (
+	"fmt"
+	"log"
+	"math/rand"
+	"time"
+	"github.com/bxcodec/faker/v3"
+	"golang.org/x/crypto/bcrypt"
+	"go_backend/database"
+)
+func Run() {
+	db := database.DB
+	db.Exec("SET FOREIGN_KEY_CHECKS=0")
+	db.Exec("TRUNCATE TABLE streams")
+	db.Exec("TRUNCATE TABLE tv")
+	db.Exec("TRUNCATE TABLE tv_profiles")
+	db.Exec("TRUNCATE TABLE users")
+	db.Exec("SET FOREIGN_KEY_CHECKS=1")
+	hashed, _ := bcrypt.GenerateFromPassword([]byte("password"), 10)
+	res, err := db.Exec("INSERT INTO users (name, email, password, last_name) VALUES (?, ?, ?, ?)",
+		"Admin", "admin@example.com", string(hashed), "")
+	if err != nil {
+		log.Fatal("seed users:", err)
+	}
+	adminID, _ := res.LastInsertId()
+	profiles := []struct {
+		Title, Type string
+		Days        int
+		Price       float64
+	}{
+		{"Basic Package", "basic", 30, 25.00},
+		{"Standard Package", "standard", 30, 45.00},
+		{"Premium Package", "premium", 30, 65.00},
+		{"Ultra Package", "ultra", 30, 90.00},
+	}
+	var profileIDs []int64
+	for _, p := range profiles {
+		res, err := db.Exec("INSERT INTO tv_profiles (title, profile_type, days, price_usd) VALUES (?, ?, ?, ?)",
+			p.Title, p.Type, p.Days, p.Price)
+		if err != nil {
+			log.Fatal("seed profiles:", err)
+		}
+		id, _ := res.LastInsertId()
+		profileIDs = append(profileIDs, id)
+	}
+	now := time.Now()
+	for i := 0; i < 1000; i++ {
+		first := faker.FirstName()
+		last := faker.LastName()
+		phone := "+963 9" + fmt.Sprintf("%08d", rand.Intn(100000000))
+		username := fmt.Sprintf("%s%d%s%d", phone[len(phone)-4:], now.Unix()%10000, rand.Intn(1000), "samtv")
+		pass := "tvpass123"
+		hashedPass, _ := bcrypt.GenerateFromPassword([]byte(pass), 10)
+		profileID := profileIDs[rand.Intn(len(profileIDs))]
+		expired := time.Now().AddDate(0, 0, 30) 
+		_, err := db.Exec(`INSERT INTO tv
+			(first_name, last_name, username, password, phone_number, profile_id, expired_date,
+			 mac_address, device_number, status, activate_status, activated_date, activated_by_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, 'active', ?, ?)`,
+			first, last, username, string(hashedPass), phone, profileID,
+			expired.Format("2006-01-02"),
+			fmt.Sprintf("DEV%06d", i+1),
+			time.Now().Format("2006-01-02"),
+			adminID,
+		)
+		if err != nil {
+			log.Printf("seed tv row %d: %v", i, err)
+		}
+	}
+	log.Println("Seed data inserted (admin, 4 profiles, 1000 TV customers)")
+}
+
+===== E:\go_backend\services\auth_service.go =====
+package services
+import (
+	"errors"
+	"time"
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+	"go_backend/config"
+	"go_backend/database"
+)
+type User struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"-"`
+}
+func Authenticate(email, password string) (string, User, error) {
+	db := database.DB
+	row := db.QueryRow("SELECT id, name, email, password FROM users WHERE email = ?", email)
+	var u User
+	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.Password)
+	if err != nil {
+		return "", User{}, errors.New("invalid credentials")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)); err != nil {
+		return "", User{}, errors.New("invalid credentials")
+	}
+	claims := jwt.MapClaims{
+		"id":    u.ID,
+		"email": u.Email,
+		"exp":   time.Now().Add(24 * time.Hour).Unix(),
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenStr, err := token.SignedString([]byte(config.AppConfig.JWTSecret))
+	if err != nil {
+		return "", User{}, err
+	}
+	u.Password = "" 
+	return tokenStr, u, nil
+}
+
+===== E:\go_backend\services\ffmpeg_manager.go =====
+package services
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"go_backend/config"
+)
+type FFmpegManager struct {
+	mu       sync.Mutex
+	active   map[int]*exec.Cmd
+}
+var FFMpeg = &FFmpegManager{
+	active: make(map[int]*exec.Cmd),
+}
+func (m *FFmpegManager) StartStream(streamID int, slug, sourceURL string) (int, error) {
+	cfg := config.AppConfig
+	outDir := filepath.Join(cfg.HLSBasePath, slug)
+	os.MkdirAll(outDir, 0755)
+	args := []string{
+		"-hide_banner", "-loglevel", "warning",
+		"-user_agent", "VLC/3.0.18",
+		"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
+		"-i", sourceURL,
+		"-c", "copy",
+		"-f", "hls",
+		"-hls_time", "4",
+		"-hls_list_size", "6",
+		"-hls_flags", "delete_segments+append_list+omit_endlist",
+		"-hls_segment_type", "mpegts",
+		"-hls_segment_filename", filepath.Join(outDir, "index%d.ts"),
+		filepath.Join(outDir, "index.m3u8"),
+	}
+	cmd := exec.Command(cfg.FFmpegBinary, args...)
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	err := cmd.Start()
+	if err != nil {
+		return 0, err
+	}
+	m.mu.Lock()
+	m.active[streamID] = cmd
+	m.mu.Unlock()
+	go func() {
+		cmd.Wait()
+		m.mu.Lock()
+		delete(m.active, streamID)
+		m.mu.Unlock()
+	}()
+	return cmd.Process.Pid, nil
+}
+func (m *FFmpegManager) StopStream(streamID int) {
+	m.mu.Lock()
+	cmd, exists := m.active[streamID]
+	if exists {
+		cmd.Process.Kill()
+		delete(m.active, streamID)
+	}
+	m.mu.Unlock()
+}
+
+===== E:\go_backend\services\profile_service.go =====
+package services
+import (
+	"database/sql"
+	"time"
+	"go_backend/database"
+)
+type Profile struct {
+	ID          int       `json:"id"`
+	Title       string    `json:"title"`
+	ProfileType string    `json:"profile_type"`
+	Days        int       `json:"days"`
+	PriceUSD    float64   `json:"price_usd"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+type ProfileListResponse struct {
+	Data        []Profile `json:"data"`
+	CurrentPage int       `json:"current_page"`
+	PerPage     int       `json:"per_page"`
+	Total       int       `json:"total"`
+	LastPage    int       `json:"last_page"`
+}
+func GetAllProfiles(page, perPage int, q string) (ProfileListResponse, error) {
+	db := database.DB
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 10
+	}
+	offset := (page - 1) * perPage
+	var total int
+	countSQL := "SELECT COUNT(*) FROM tv_profiles"
+	countArgs := []interface{}{}
+	if q != "" {
+		countSQL += " WHERE title LIKE ?"
+		countArgs = append(countArgs, "%"+q+"%")
+	}
+	err := db.QueryRow(countSQL, countArgs...).Scan(&total)
+	if err != nil {
+		return ProfileListResponse{}, err
+	}
+	query := "SELECT id, title, profile_type, days, price_usd, created_at, updated_at FROM tv_profiles"
+	args := []interface{}{}
+	if q != "" {
+		query += " WHERE title LIKE ?"
+		args = append(args, "%"+q+"%")
+	}
+	query += " ORDER BY id LIMIT ? OFFSET ?"
+	args = append(args, perPage, offset)
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return ProfileListResponse{}, err
+	}
+	defer rows.Close()
+	var profiles []Profile
+	for rows.Next() {
+		var p Profile
+		err := rows.Scan(&p.ID, &p.Title, &p.ProfileType, &p.Days, &p.PriceUSD, &p.CreatedAt, &p.UpdatedAt)
+		if err != nil {
+			return ProfileListResponse{}, err
+		}
+		profiles = append(profiles, p)
+	}
+	lastPage := (total + perPage - 1) / perPage
+	return ProfileListResponse{
+		Data:        profiles,
+		CurrentPage: page,
+		PerPage:     perPage,
+		Total:       total,
+		LastPage:    lastPage,
+	}, nil
+}
+func CreateProfile(title, profileType string, days int, price float64) (Profile, error) {
+	db := database.DB
+	res, err := db.Exec("INSERT INTO tv_profiles (title, profile_type, days, price_usd) VALUES (?, ?, ?, ?)",
+		title, profileType, days, price)
+	if err != nil {
+		return Profile{}, err
+	}
+	id, _ := res.LastInsertId()
+	return Profile{
+		ID:          int(id),
+		Title:       title,
+		ProfileType: profileType,
+		Days:        days,
+		PriceUSD:    price,
+	}, nil
+}
+func GetProfileByID(id int) (*Profile, error) {
+	db := database.DB
+	row := db.QueryRow("SELECT id, title, profile_type, days, price_usd, created_at, updated_at FROM tv_profiles WHERE id = ?", id)
+	var p Profile
+	err := row.Scan(&p.ID, &p.Title, &p.ProfileType, &p.Days, &p.PriceUSD, &p.CreatedAt, &p.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+func UpdateProfile(id int, title, profileType string, days int, price float64) (Profile, error) {
+	db := database.DB
+	_, err := db.Exec("UPDATE tv_profiles SET title=?, profile_type=?, days=?, price_usd=? WHERE id=?",
+		title, profileType, days, price, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	return Profile{ID: id, Title: title, ProfileType: profileType, Days: days, PriceUSD: price}, nil
+}
+func DeleteProfile(id int) error {
+	db := database.DB
+	_, err := db.Exec("DELETE FROM tv_profiles WHERE id = ?", id)
+	return err
+}
+
+===== E:\go_backend\services\stream_service.go =====
+package services
+import (
+	"database/sql"
+	"fmt"
+	"time"
+	"go_backend/database"
+	"go_backend/socket"
+)
+type Stream struct {
+	ID           int       `json:"id"`
+	Title        string    `json:"title"`
+	Slug         string    `json:"slug"`
+	ProfileID    *int      `json:"profile_id"`
+	SourceURL    *string   `json:"source_url"`
+	SourceType   string    `json:"source_type"`
+	Status       string    `json:"status"`
+	CreatedBy    *int      `json:"created_by"`
+	PID          *int      `json:"pid"`
+	ProfileTitle string    `json:"profile_title,omitempty"`
+	Profile      *Profile  `json:"profile,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+type StreamListResponse struct {
+	Data        []Stream `json:"data"`
+	CurrentPage int      `json:"current_page"`
+	PerPage     int      `json:"per_page"`
+	Total       int      `json:"total"`
+	LastPage    int      `json:"last_page"`
+}
+func GetAllStreams(page, perPage int) (StreamListResponse, error) {
+	db := database.DB
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 10
+	}
+	offset := (page - 1) * perPage
+	var total int
+	err := db.QueryRow("SELECT COUNT(*) FROM streams").Scan(&total)
+	if err != nil {
+		return StreamListResponse{}, err
+	}
+	rows, err := db.Query(`
+		SELECT s.id, s.title, s.slug, s.profile_id, s.source_url, s.source_type,
+		       s.status, s.created_by, s.pid, s.created_at, s.updated_at,
+		       p.title as profile_title
+		FROM streams s
+		LEFT JOIN tv_profiles p ON s.profile_id = p.id
+		ORDER BY s.id DESC
+		LIMIT ? OFFSET ?`, perPage, offset)
+	if err != nil {
+		return StreamListResponse{}, err
+	}
+	defer rows.Close()
+	var streams []Stream
+	for rows.Next() {
+		var s Stream
+		var profileID, createdBy, pid sql.NullInt64
+		var sourceURL, profileTitle sql.NullString
+		err := rows.Scan(&s.ID, &s.Title, &s.Slug, &profileID, &sourceURL,
+			&s.SourceType, &s.Status, &createdBy, &pid,
+			&s.CreatedAt, &s.UpdatedAt, &profileTitle)
+		if err != nil {
+			return StreamListResponse{}, err
+		}
+		if profileID.Valid {
+			id := int(profileID.Int64)
+			s.ProfileID = &id
+		}
+		if createdBy.Valid {
+			cb := int(createdBy.Int64)
+			s.CreatedBy = &cb
+		}
+		if pid.Valid {
+			p := int(pid.Int64)
+			s.PID = &p
+		}
+		if sourceURL.Valid {
+			s.SourceURL = &sourceURL.String
+		}
+		if profileTitle.Valid {
+			s.ProfileTitle = profileTitle.String
+			s.Profile = &Profile{ID: *s.ProfileID, Title: profileTitle.String}
+		}
+		streams = append(streams, s)
+	}
+	lastPage := (total + perPage - 1) / perPage
+	return StreamListResponse{
+		Data:        streams,
+		CurrentPage: page,
+		PerPage:     perPage,
+		Total:       total,
+		LastPage:    lastPage,
+	}, nil
+}
+type CreateStreamInput struct {
+	Title      string  `json:"title" binding:"required"`
+	Slug       string  `json:"slug" binding:"required"`
+	SourceURL  *string `json:"source_url"`
+	SourceType string  `json:"source_type"`
+	ProfileID  *int    `json:"profile_id"`
+}
+func CreateStream(input CreateStreamInput, userID int) (Stream, error) {
+	db := database.DB
+	res, err := db.Exec(`INSERT INTO streams (title, slug, source_url, source_type, profile_id, created_by, status)
+		VALUES (?, ?, ?, ?, ?, ?, 'inactive')`,
+		input.Title, input.Slug, input.SourceURL, input.SourceType, input.ProfileID, userID)
+	if err != nil {
+		return Stream{}, err
+	}
+	id, _ := res.LastInsertId()
+	return Stream{
+		ID:         int(id),
+		Title:      input.Title,
+		Slug:       input.Slug,
+		SourceURL:  input.SourceURL,
+		SourceType: input.SourceType,
+		ProfileID:  input.ProfileID,
+		CreatedBy:  &userID,
+		Status:     "inactive",
+	}, nil
+}
+func GetStreamByID(id int) (Stream, error) {
+	db := database.DB
+	var s Stream
+	var profileID, createdBy, pid sql.NullInt64
+	var sourceURL, profileTitle sql.NullString
+	err := db.QueryRow(`
+		SELECT s.id, s.title, s.slug, s.profile_id, s.source_url, s.source_type,
+		       s.status, s.created_by, s.pid, s.created_at, s.updated_at,
+		       p.title
+		FROM streams s
+		LEFT JOIN tv_profiles p ON s.profile_id = p.id
+		WHERE s.id = ?`, id).Scan(
+		&s.ID, &s.Title, &s.Slug, &profileID, &sourceURL,
+		&s.SourceType, &s.Status, &createdBy, &pid,
+		&s.CreatedAt, &s.UpdatedAt, &profileTitle)
+	if err == sql.ErrNoRows {
+		return Stream{}, fmt.Errorf("not found")
+	} else if err != nil {
+		return Stream{}, err
+	}
+	if profileID.Valid {
+		idVal := int(profileID.Int64)
+		s.ProfileID = &idVal
+	}
+	if createdBy.Valid {
+		cb := int(createdBy.Int64)
+		s.CreatedBy = &cb
+	}
+	if pid.Valid {
+		p := int(pid.Int64)
+		s.PID = &p
+	}
+	if sourceURL.Valid {
+		s.SourceURL = &sourceURL.String
+	}
+	if profileTitle.Valid {
+		s.ProfileTitle = profileTitle.String
+	}
+	return s, nil
+}
+type UpdateStreamInput struct {
+	Title      *string `json:"title"`
+	Slug       *string `json:"slug"`
+	SourceURL  *string `json:"source_url"`
+	SourceType *string `json:"source_type"`
+	ProfileID  *int    `json:"profile_id"`
+}
+func UpdateStream(id int, input UpdateStreamInput) (Stream, error) {
+	db := database.DB
+	query := "UPDATE streams SET "
+	args := []interface{}{}
+	if input.Title != nil {
+		query += "title = ?, "
+		args = append(args, *input.Title)
+	}
+	if input.Slug != nil {
+		query += "slug = ?, "
+		args = append(args, *input.Slug)
+	}
+	if input.SourceURL != nil {
+		query += "source_url = ?, "
+		args = append(args, *input.SourceURL)
+	}
+	if input.SourceType != nil {
+		query += "source_type = ?, "
+		args = append(args, *input.SourceType)
+	}
+	if input.ProfileID != nil {
+		query += "profile_id = ?, "
+		args = append(args, *input.ProfileID)
+	}
+	if len(args) == 0 {
+		return GetStreamByID(id)
+	}
+	query = query[:len(query)-2] + " WHERE id = ?"
+	args = append(args, id)
+	_, err := db.Exec(query, args...)
+	if err != nil {
+		return Stream{}, err
+	}
+	return GetStreamByID(id)
+}
+func DeleteStream(id int) error {
+	db := database.DB
+	_, err := db.Exec("DELETE FROM streams WHERE id = ?", id)
+	return err
+}
+type StartStreamResult struct {
+	Status string
+}
+func StartStream(id int) (StartStreamResult, error) {
+	db := database.DB
+	var streamID int
+	var title, slug, sourceURL, status string
+	err := db.QueryRow("SELECT id, title, slug, source_url, status FROM streams WHERE id = ?", id).
+		Scan(&streamID, &title, &slug, &sourceURL, &status)
+	if err != nil {
+		return StartStreamResult{}, err
+	}
+	if status == "active" || status == "starting" {
+		return StartStreamResult{}, fmt.Errorf("Already running")
+	}
+	_, err = db.Exec("UPDATE streams SET status = 'starting' WHERE id = ?", id)
+	if err != nil {
+		return StartStreamResult{}, err
+	}
+	socket.BroadcastStreamStatus(map[string]interface{}{
+		"stream": map[string]interface{}{"id": id, "status": "starting"},
+	})
+	go func() {
+		pidVal, err := FFMpeg.StartStream(id, slug, sourceURL)
+		if err != nil {
+			db.Exec("UPDATE streams SET status = 'inactive', pid = NULL WHERE id = ?", id)
+			socket.BroadcastStreamStatus(map[string]interface{}{
+				"stream": map[string]interface{}{"id": id, "status": "inactive"},
+			})
+			return
+		}
+		db.Exec("UPDATE streams SET pid = ?, status = 'active' WHERE id = ?", pidVal, id)
+		socket.BroadcastStreamStatus(map[string]interface{}{
+			"stream": map[string]interface{}{"id": id, "status": "active"},
+		})
+	}()
+	return StartStreamResult{Status: "starting"}, nil
+}
+func StopStream(id int) error {
+	db := database.DB
+	var exists int
+	err := db.QueryRow("SELECT 1 FROM streams WHERE id = ?", id).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("stream not found")
+	}
+	FFMpeg.StopStream(id)
+	db.Exec("UPDATE streams SET pid = NULL, status = 'inactive' WHERE id = ?", id)
+	socket.BroadcastStreamStatus(map[string]interface{}{
+		"stream": map[string]interface{}{"id": id, "status": "inactive"},
+	})
+	return nil
+}
+
+===== E:\go_backend\services\tv_service.go =====
+package services
+import (
+	"database/sql"
+	"fmt"
+	"time"
+	"golang.org/x/crypto/bcrypt"
+	"go_backend/database"
+)
+type TVCustomer struct {
+	ID                 int          `json:"id"`
+	FirstName          string       `json:"first_name"`
+	LastName           string       `json:"last_name"`
+	Username           string       `json:"username"`
+	Password           string       `json:"-"`
+	PhoneNumber        string       `json:"phone_number"`
+	ProfileID          int          `json:"profile_id"`
+	ExpiredDate        string       `json:"expired_date"`
+	MacAddress         *string      `json:"mac_address"`
+	DeviceNumber       *string      `json:"device_number"`
+	Status             bool         `json:"status"`
+	ActivateStatus     string       `json:"activate_status"`
+	ActivatedDate      *string      `json:"activated_date"`
+	LastActivationData *string      `json:"last_activation_data"`
+	StreamToken        *string      `json:"stream_token"`
+	ActivatedByID      *int         `json:"activated_by_id"`
+	ActivatorName      *string      `json:"activator_name,omitempty"`
+	ActivatorLastName  *string      `json:"activator_last_name,omitempty"`
+	ActivateStatusExp  string       `json:"activate_status_exp"`
+	ActivatedBy        *ActivatedBy `json:"activated_by"`
+	CreatedAt          time.Time    `json:"created_at"`
+	UpdatedAt          time.Time    `json:"updated_at"`
+}
+type ActivatedBy struct {
+	Name     string  `json:"name"`
+	LastName string  `json:"last_name"`
+	Branch   *string `json:"branch"`
+}
+type TVListResponse struct {
+	Data        []TVCustomer `json:"data"`
+	CurrentPage int          `json:"current_page"`
+	PerPage     int          `json:"per_page"`
+	Total       int          `json:"total"`
+	LastPage    int          `json:"last_page"`
+}
+func computeActivateStatusExp(status, expiredDate string) string {
+	if status == "new" {
+		return "new"
+	}
+	if status == "pending" {
+		return "pending"
+	}
+	exp, err := time.Parse("2006-01-02", expiredDate)
+	if err != nil {
+		return "active"
+	}
+	if time.Now().After(exp) {
+		return "expired"
+	}
+	if status == "cancel" {
+		return "cancel"
+	}
+	return "active"
+}
+func GetCustomers(page, perPage int, q string) (TVListResponse, error) {
+	db := database.DB
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 10
+	}
+	offset := (page - 1) * perPage
+	baseQuery := `SELECT tv.id, tv.first_name, tv.last_name, tv.username, tv.password, tv.phone_number,
+		tv.profile_id, tv.expired_date, tv.mac_address, tv.device_number, tv.status, tv.activate_status,
+		tv.activated_date, tv.last_activation_data, tv.stream_token, tv.activated_by_id,
+		tv.created_at, tv.updated_at,
+		u.name as activator_name, u.last_name as activator_last_name
+		FROM tv LEFT JOIN users u ON tv.activated_by_id = u.id`
+	var args []interface{}
+	where := ""
+	if q != "" {
+		where = " WHERE tv.first_name LIKE ? OR tv.last_name LIKE ?"
+		args = append(args, "%"+q+"%", "%"+q+"%")
+	}
+	var total int
+	countSQL := "SELECT COUNT(*) FROM tv LEFT JOIN users u ON tv.activated_by_id = u.id" + where
+	err := db.QueryRow(countSQL, args...).Scan(&total)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	dataSQL := baseQuery + where + " ORDER BY tv.id DESC LIMIT ? OFFSET ?"
+	dataArgs := append(args, perPage, offset)
+	rows, err := db.Query(dataSQL, dataArgs...)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	defer rows.Close()
+	customers, err := scanTVCustomers(rows)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	lastPage := (total + perPage - 1) / perPage
+	return TVListResponse{
+		Data:        customers,
+		CurrentPage: page,
+		PerPage:     perPage,
+		Total:       total,
+		LastPage:    lastPage,
+	}, nil
+}
+func GetPendingCustomers(page, perPage int, q string) (TVListResponse, error) {
+	db := database.DB
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 10
+	}
+	offset := (page - 1) * perPage
+	baseQuery := `SELECT tv.id, tv.first_name, tv.last_name, tv.username, tv.password, tv.phone_number,
+		tv.profile_id, tv.expired_date, tv.mac_address, tv.device_number, tv.status, tv.activate_status,
+		tv.activated_date, tv.last_activation_data, tv.stream_token, tv.activated_by_id,
+		tv.created_at, tv.updated_at,
+		u.name as activator_name, u.last_name as activator_last_name
+		FROM tv LEFT JOIN users u ON tv.activated_by_id = u.id
+		WHERE tv.activate_status = 'pending'`
+	var args []interface{}
+	extraWhere := ""
+	if q != "" {
+		extraWhere = " AND (tv.first_name LIKE ? OR tv.last_name LIKE ?)"
+		args = append(args, "%"+q+"%", "%"+q+"%")
+	}
+	var total int
+	countSQL := "SELECT COUNT(*) FROM tv LEFT JOIN users u ON tv.activated_by_id = u.id WHERE tv.activate_status = 'pending'" + extraWhere
+	err := db.QueryRow(countSQL, args...).Scan(&total)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	dataSQL := baseQuery + extraWhere + " ORDER BY tv.id DESC LIMIT ? OFFSET ?"
+	dataArgs := append(args, perPage, offset)
+	rows, err := db.Query(dataSQL, dataArgs...)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	defer rows.Close()
+	customers, err := scanTVCustomers(rows)
+	if err != nil {
+		return TVListResponse{}, err
+	}
+	lastPage := (total + perPage - 1) / perPage
+	return TVListResponse{
+		Data:        customers,
+		CurrentPage: page,
+		PerPage:     perPage,
+		Total:       total,
+		LastPage:    lastPage,
+	}, nil
+}
+func scanTVCustomers(rows *sql.Rows) ([]TVCustomer, error) {
+	var customers []TVCustomer
+	for rows.Next() {
+		var c TVCustomer
+		var status bool
+		var macAddress, deviceNumber, activatedDate, lastActivationData, streamToken sql.NullString
+		var activatedByID sql.NullInt64
+		var activatorName, activatorLastName sql.NullString
+		err := rows.Scan(
+			&c.ID, &c.FirstName, &c.LastName, &c.Username, &c.Password, &c.PhoneNumber,
+			&c.ProfileID, &c.ExpiredDate, &macAddress, &deviceNumber, &status,
+			&c.ActivateStatus, &activatedDate, &lastActivationData, &streamToken,
+			&activatedByID, &c.CreatedAt, &c.UpdatedAt,
+			&activatorName, &activatorLastName,
+		)
+		if err != nil {
+			return nil, err
+		}
+		c.Status = status
+		if macAddress.Valid {
+			c.MacAddress = &macAddress.String
+		}
+		if deviceNumber.Valid {
+			c.DeviceNumber = &deviceNumber.String
+		}
+		if activatedDate.Valid {
+			c.ActivatedDate = &activatedDate.String
+		}
+		if lastActivationData.Valid {
+			c.LastActivationData = &lastActivationData.String
+		}
+		if streamToken.Valid {
+			c.StreamToken = &streamToken.String
+		}
+		if activatedByID.Valid {
+			id := int(activatedByID.Int64)
+			c.ActivatedByID = &id
+		}
+		if activatorName.Valid {
+			c.ActivatorName = &activatorName.String
+		}
+		if activatorLastName.Valid {
+			c.ActivatorLastName = &activatorLastName.String
+		}
+		c.ActivateStatusExp = computeActivateStatusExp(c.ActivateStatus, c.ExpiredDate)
+		if activatorName.Valid && activatorLastName.Valid {
+			c.ActivatedBy = &ActivatedBy{Name: activatorName.String, LastName: activatorLastName.String}
+		}
+		customers = append(customers, c)
+	}
+	return customers, nil
+}
+type CreateCustomerInput struct {
+	FirstName    string  `json:"first_name" binding:"required"`
+	LastName     string  `json:"last_name"`
+	Username     string  `json:"username" binding:"required"`
+	Password     string  `json:"password" binding:"required"`
+	PhoneNumber  string  `json:"phone_number"`
+	ProfileID    int     `json:"profile_id" binding:"required"`
+	MacAddress   *string `json:"mac_address"`
+	DeviceNumber *string `json:"device_number"`
+}
+func CreateCustomer(input CreateCustomerInput, userID int) (TVCustomer, error) {
+	db := database.DB
+	var days int
+	err := db.QueryRow("SELECT days FROM tv_profiles WHERE id = ?", input.ProfileID).Scan(&days)
+	if err != nil {
+		return TVCustomer{}, fmt.Errorf("profile not found")
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.Password), 10)
+	if err != nil {
+		return TVCustomer{}, err
+	}
+	expiredDate := time.Now().AddDate(0, 0, days)
+	activatedDate := time.Now().Format("2006-01-02")
+	res, err := db.Exec(`INSERT INTO tv 
+		(first_name, last_name, username, password, phone_number, profile_id, expired_date,
+		 mac_address, device_number, status, activate_status, activated_date, activated_by_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)`,
+		input.FirstName, input.LastName, input.Username, string(hashedPassword),
+		input.PhoneNumber, input.ProfileID, expiredDate.Format("2006-01-02"),
+		input.MacAddress, input.DeviceNumber, activatedDate, userID)
+	if err != nil {
+		return TVCustomer{}, err
+	}
+	id, _ := res.LastInsertId()
+	return TVCustomer{
+		ID:             int(id),
+		FirstName:      input.FirstName,
+		LastName:       input.LastName,
+		Username:       input.Username,
+		PhoneNumber:    input.PhoneNumber,
+		ProfileID:      input.ProfileID,
+		ExpiredDate:    expiredDate.Format("2006-01-02"),
+		MacAddress:     input.MacAddress,
+		DeviceNumber:   input.DeviceNumber,
+		Status:         true,
+		ActivateStatus: "active",
+		ActivatedDate:  &activatedDate,
+		ActivatedByID:  &userID,
+	}, nil
+}
+type UpdateCustomerInput struct {
+	ID           int     `json:"id" binding:"required"`
+	FirstName    *string `json:"first_name"`
+	LastName     *string `json:"last_name"`
+	Username     *string `json:"username"`
+	Password     *string `json:"password"`
+	PhoneNumber  *string `json:"phone_number"`
+	ProfileID    *int    `json:"profile_id"`
+	ExpiredDate  *string `json:"expired_date"`
+	MacAddress   *string `json:"mac_address"`
+	DeviceNumber *string `json:"device_number"`
+	Status       *bool   `json:"status"`
+	ActivateStatus *string `json:"activate_status"`
+	ActivatedDate  *string `json:"activated_date"`
+}
+type ActivateCustomerInput struct {
+	ID        int `json:"id" binding:"required"`
+	ProfileID int `json:"profile_id" binding:"required"`
+}
+func ActivateCustomer(input ActivateCustomerInput) (map[string]interface{}, error) {
+	db := database.DB
+	var days int
+	err := db.QueryRow("SELECT days FROM tv_profiles WHERE id = ?", input.ProfileID).Scan(&days)
+	if err != nil {
+		return nil, fmt.Errorf("profile not found")
+	}
+	var currentExpired string
+	err = db.QueryRow("SELECT expired_date FROM tv WHERE id = ?", input.ID).Scan(&currentExpired)
+	if err != nil {
+		return nil, fmt.Errorf("customer not found")
+	}
+	expDate, err := time.Parse("2006-01-02", currentExpired)
+	if err != nil {
+		return nil, err
+	}
+	newExpired := expDate.AddDate(0, 0, days).Format("2006-01-02")
+	activatedDate := time.Now().Format("2006-01-02")
+	_, err = db.Exec(`UPDATE tv SET profile_id = ?, activate_status = 'active', activated_date = ?, expired_date = ?, status = 1 WHERE id = ?`,
+		input.ProfileID, activatedDate, newExpired, input.ID)
+	if err != nil {
+		return nil, err
+	}
+	return GetCustomerByID(input.ID)
+}
+func UpdateCustomer(input UpdateCustomerInput) (map[string]interface{}, error) {
+	db := database.DB
+	_, err := GetCustomerByID(input.ID)
+	if err != nil {
+		return nil, err
+	}
+	query := "UPDATE tv SET "
+	args := []interface{}{}
+	if input.FirstName != nil {
+		query += "first_name = ?, "
+		args = append(args, *input.FirstName)
+	}
+	if input.LastName != nil {
+		query += "last_name = ?, "
+		args = append(args, *input.LastName)
+	}
+	if input.Username != nil {
+		query += "username = ?, "
+		args = append(args, *input.Username)
+	}
+	if input.Password != nil && *input.Password != "" {
+		hashed, err := bcrypt.GenerateFromPassword([]byte(*input.Password), 10)
+		if err != nil {
+			return nil, err
+		}
+		query += "password = ?, "
+		args = append(args, string(hashed))
+	}
+	if input.PhoneNumber != nil {
+		query += "phone_number = ?, "
+		args = append(args, *input.PhoneNumber)
+	}
+	if input.ProfileID != nil {
+		query += "profile_id = ?, "
+		args = append(args, *input.ProfileID)
+	}
+	if input.ExpiredDate != nil {
+		query += "expired_date = ?, "
+		args = append(args, *input.ExpiredDate)
+	}
+	if input.MacAddress != nil {
+		query += "mac_address = ?, "
+		args = append(args, *input.MacAddress)
+	}
+	if input.DeviceNumber != nil {
+		query += "device_number = ?, "
+		args = append(args, *input.DeviceNumber)
+	}
+	if input.Status != nil {
+		query += "status = ?, "
+		args = append(args, *input.Status)
+	}
+	if input.ActivateStatus != nil {
+		query += "activate_status = ?, "
+		args = append(args, *input.ActivateStatus)
+	}
+	if input.ActivatedDate != nil {
+		query += "activated_date = ?, "
+		args = append(args, *input.ActivatedDate)
+	}
+	if len(args) == 0 {
+		return GetCustomerByID(input.ID)
+	}
+	query = query[:len(query)-2] + " WHERE id = ?"
+	args = append(args, input.ID)
+	_, err = db.Exec(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return GetCustomerByID(input.ID)
+}
+func ActivateOrCancel(input ActivateOrCancelInput) (map[string]interface{}, error) {
+	db := database.DB
+	if input.Status == "active" {
+		var currentExpired string
+		var profileID int
+		err := db.QueryRow("SELECT expired_date, profile_id FROM tv WHERE id = ?", input.ID).Scan(&currentExpired, &profileID)
+		if err != nil {
+			return nil, fmt.Errorf("customer not found")
+		}
+		var days int
+		err = db.QueryRow("SELECT days FROM tv_profiles WHERE id = ?", profileID).Scan(&days)
+		if err != nil {
+			return nil, err
+		}
+		expDate, err := time.Parse("2006-01-02", currentExpired)
+		if err != nil {
+			return nil, err
+		}
+		newExpired := expDate.AddDate(0, 0, days).Format("2006-01-02")
+		_, err = db.Exec("UPDATE tv SET activate_status = 'active', expired_date = ?, status = 1 WHERE id = ?", newExpired, input.ID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, err := db.Exec("UPDATE tv SET activate_status = ? WHERE id = ?", input.Status, input.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return GetCustomerByID(input.ID)
+}
+func DeleteCustomer(id int) error {
+	db := database.DB
+	_, err := db.Exec("DELETE FROM tv WHERE id = ?", id)
+	return err
+}
+type ActivateOrCancelInput struct {
+	ID     int    `json:"id" binding:"required"`
+	Status string `json:"status" binding:"required"`
+}
+func GetProfilesForActivation(userID int) (map[string]interface{}, error) {
+	db := database.DB
+	rows, err := db.Query("SELECT id, title, days, price_usd FROM tv_profiles")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var profiles []map[string]interface{}
+	for rows.Next() {
+		var id, days int
+		var title string
+		var price float64
+		if err := rows.Scan(&id, &title, &days, &price); err != nil {
+			return nil, err
+		}
+		profiles = append(profiles, map[string]interface{}{
+			"id":        id,
+			"title":     title,
+			"days":      days,
+			"price_usd": price,
+		})
+	}
+	return map[string]interface{}{
+		"profiles":   profiles,
+		"user_infos": map[string]interface{}{},
+	}, nil
+}
+func GetCustomerByID(id int) (map[string]interface{}, error) {
+	db := database.DB
+	var c TVCustomer
+	var macAddress, deviceNumber, activatedDate, lastActivationData, streamToken sql.NullString
+	var activatedByID sql.NullInt64
+	var status bool
+	err := db.QueryRow(`SELECT id, first_name, last_name, username, password, phone_number,
+		profile_id, expired_date, mac_address, device_number, status, activate_status,
+		activated_date, last_activation_data, stream_token, activated_by_id, created_at, updated_at
+		FROM tv WHERE id = ?`, id).Scan(
+		&c.ID, &c.FirstName, &c.LastName, &c.Username, &c.Password, &c.PhoneNumber,
+		&c.ProfileID, &c.ExpiredDate, &macAddress, &deviceNumber, &status,
+		&c.ActivateStatus, &activatedDate, &lastActivationData, &streamToken,
+		&activatedByID, &c.CreatedAt, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("customer not found")
+	} else if err != nil {
+		return nil, err
+	}
+	c.Status = status
+	if macAddress.Valid {
+		c.MacAddress = &macAddress.String
+	}
+	if deviceNumber.Valid {
+		c.DeviceNumber = &deviceNumber.String
+	}
+	if activatedDate.Valid {
+		c.ActivatedDate = &activatedDate.String
+	}
+	if lastActivationData.Valid {
+		c.LastActivationData = &lastActivationData.String
+	}
+	if streamToken.Valid {
+		c.StreamToken = &streamToken.String
+	}
+	if activatedByID.Valid {
+		id := int(activatedByID.Int64)
+		c.ActivatedByID = &id
+	}
+	profilesRows, err := db.Query("SELECT id, title FROM tv_profiles")
+	if err != nil {
+		return nil, err
+	}
+	defer profilesRows.Close()
+	var profiles []map[string]interface{}
+	for profilesRows.Next() {
+		var pid int
+		var ptitle string
+		if err := profilesRows.Scan(&pid, &ptitle); err != nil {
+			return nil, err
+		}
+		profiles = append(profiles, map[string]interface{}{
+			"id":    pid,
+			"title": ptitle,
+		})
+	}
+	return map[string]interface{}{
+		"tv":         c,
+		"profiles":   profiles,
+		"user_infos": map[string]interface{}{},
+	}, nil
+}
+
+===== E:\go_backend\socket\socket.go =====
+package socket
+import (
+	"log"
+	"net/http"
+	socketio "github.com/googollee/go-socket.io"
+)
+var Server *socketio.Server
+func Init() {
+	Server = socketio.NewServer(nil)
+	Server.OnConnect("/", func(s socketio.Conn) error {
+		log.Println("Socket.IO client connected:", s.ID())
+		return nil
+	})
+	Server.OnError("/", func(s socketio.Conn, e error) {
+		log.Println("Socket.IO error:", e)
+	})
+	Server.OnDisconnect("/", func(s socketio.Conn, reason string) {
+		log.Println("Socket.IO client disconnected:", s.ID())
+	})
+}
+func BroadcastStreamStatus(data interface{}) {
+	if Server != nil {
+		Server.BroadcastToNamespace("/", "stream.status.changed", data)
+	}
+}
+func Handler() http.Handler {
+	return Server
+}
+
+===== E:\go_backend\utils\pagination.go =====

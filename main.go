@@ -7,11 +7,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-contrib/cors"
 
-	"iptv-backend/config"
-	"iptv-backend/database"
-	"iptv-backend/middleware"
-	"iptv-backend/handlers"
-	"iptv-backend/socket"
+	"go_backend/config"
+	"go_backend/database"
+	"go_backend/middleware"
+	"go_backend/handlers"
+	"go_backend/socket"
 )
 
 func main() {

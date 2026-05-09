@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 
-	"iptv-backend/config"
+	"go_backend/config"
 )
 
 func AuthRequired() gin.HandlerFunc {

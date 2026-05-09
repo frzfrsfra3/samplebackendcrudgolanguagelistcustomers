@@ -7,8 +7,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
-	"iptv-backend/config"
-	"iptv-backend/database"
+	"go_backend/config"
+	"go_backend/database"
 )
 
 type User struct {

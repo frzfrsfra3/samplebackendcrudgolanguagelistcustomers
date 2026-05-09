@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS tv (
     username VARCHAR(255) UNIQUE,
     password VARCHAR(255),
     phone_number VARCHAR(50),
-    profile_id INT UNSIGNED,
+    profile_id INT,                                   -- changed from INT UNSIGNED
     expired_date DATE,
     mac_address VARCHAR(50) NULL,
     device_number VARCHAR(50) NULL,
@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS tv (
     activated_date DATE NULL,
     last_activation_data TEXT NULL,
     stream_token VARCHAR(64) UNIQUE NULL,
-    activated_by_id INT UNSIGNED NULL,
+    activated_by_id INT NULL,                        -- changed from INT UNSIGNED
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (profile_id) REFERENCES tv_profiles(id),
