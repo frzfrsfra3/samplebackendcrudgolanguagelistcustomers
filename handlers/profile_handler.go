@@ -10,22 +10,23 @@ import (
 
 func ProfileIndex(c *gin.Context) {
 	var req struct {
-		Page    int    `json:"page"`
-		PerPage int    `json:"per_page"`
-		Q       string `json:"q"`
+		Page     int    `json:"page"`
+		PerPage  int    `json:"per_page"`
+		PageSize int    `json:"page_size"`
+		Q        string `json:"q"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		// allow empty body
-		req.Page = 1
-		req.PerPage = 10
-	}
-	if req.Page == 0 {
 		req.Page = 1
 	}
-	if req.PerPage == 0 {
+	if req.Page <= 0 {
+		req.Page = 1
+	}
+	if req.PageSize > 0 {
+		req.PerPage = req.PageSize
+	}
+	if req.PerPage <= 0 {
 		req.PerPage = 10
 	}
-
 	result, err := services.GetAllProfiles(req.Page, req.PerPage, req.Q)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
@@ -33,6 +34,7 @@ func ProfileIndex(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, result)
 }
+// (rest of file unchanged)
 
 func ProfileCreate(c *gin.Context) {
 	var req struct {
